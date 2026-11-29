@@ -173,8 +173,20 @@ class DevCertNavDelegate extends NSObject implements WKNavigationDelegate {
   webViewDidFailProvisionalNavigationWithError(webView: WKWebView, navigation: any, error: NSError): void {
     if (this.fbResponds('webView:didFailProvisionalNavigation:withError:')) (this.fallback as any).webViewDidFailProvisionalNavigationWithError(webView, navigation, error);
   }
+  // iOS kills the WebContent process (memory limit, jetsam, crash) and the WKWebView then sits on an
+  // EMPTY page forever: the app reads as a black screen until force-quit (para-li #198: a 1.5 GB
+  // page). Recover: reload; if the page keeps dying (same route re-kills it), go to the start URL.
+  private kills?: number[]; // no initializer: @NativeClass instances made via .new() skip field init
   webViewWebContentProcessDidTerminate(webView: WKWebView): void {
+    const now = Date.now();
+    const kills = (this.kills = (this.kills ?? []).filter((t) => now - t < 60_000).concat(now));
+    const url = webView.URL?.absoluteString ?? '';
+    const home = !url || url === 'about:blank' || kills.length > 1;
+    appendWebLog(`[native:webview] WebContent terminated (${kills.length} in 60s) url=${url || '-'} -> ${home ? 'start url' : 'reload'}`);
     if (this.fbResponds('webViewWebContentProcessDidTerminate:')) (this.fallback as any).webViewWebContentProcessDidTerminate(webView);
+    const start = NSURL.URLWithString(SHELL_CONFIG.serverUrl);
+    if (home && start) webView.loadRequest(NSURLRequest.requestWithURL(start));
+    else webView.reload();
   }
 }
 
@@ -481,7 +493,9 @@ export class CustomWebView extends WebView {
     // loads without a per-device CA install. Only in a debug server-loader build; forwards all other
     // nav-delegate selectors to NS's original so load events keep firing. Never compiled-active in a
     // store build (SHELL_CONFIG.debug is false there).
-    if (wk && SHELL_CONFIG.debug && SHELL_CONFIG.loader === 'server') {
+    // Installed in EVERY build: it forwards all of NS's selectors and adds WebContent-kill recovery
+    // (above). The cert trust inside stays gated on SHELL_CONFIG.debug + the build-time host.
+    if (wk && !this._navDelegate) {
       this._navDelegate = DevCertNavDelegate.withFallback(wk.navigationDelegate);
       wk.navigationDelegate = this._navDelegate;
     }
