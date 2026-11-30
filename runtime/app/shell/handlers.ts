@@ -67,7 +67,13 @@ export function registerHandlers(): void {
   bridge.register('bridge.grant', ({ origin, methods }: { origin: string; methods: string[] }) => { grantOrigin(origin, methods); return originGrants(); });
   bridge.register('bridge.grants', () => originGrants());
   // Pin a private CA to ONE host (trust-anchors.ts); `ca: ''` removes. App origin only (bridge.* is never grantable).
-  bridge.register('bridge.trust', ({ host, ca }: { host: string; ca: string }) => ({ hosts: setTrustAnchor(host, ca) }));
+  bridge.register('bridge.trust', ({ host, ca }: { host: string; ca: string }) => {
+    const hosts = setTrustAnchor(host, ca);
+    // iOS 14+ asks for Local Network access only on a request from the app's own process - the WKWebView's requests to a
+    // LAN host fail silently and never prompt. One native touch of the pinned host shows the prompt (once per install).
+    if (isIOS && ca) { try { NSURLSession.sharedSession.dataTaskWithURLCompletionHandler(NSURL.URLWithString(`https://${String(host).replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '')}/`), () => {}).resume(); } catch (e) { appwrapNativeLog(`[native:trust] local network touch failed: ${e}`); } }
+    return { hosts };
+  });
 
   bridge.register('app.handshake', () => {
     // The PWA's JS is now live → flush any deep link buffered during launch.
