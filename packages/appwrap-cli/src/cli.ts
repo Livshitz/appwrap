@@ -86,6 +86,8 @@ const IOS_PERMISSION_KEYS: Record<string, string[]> = {
   faceid: ['NSFaceIDUsageDescription'],
   // iOS 17 key + pre-17 fallback key, same usage string
   calendar: ['NSCalendarsFullAccessUsageDescription', 'NSCalendarsUsageDescription'],
+  // iOS 14+: without it every request to a LAN address (a home server, a Mac on the Wi-Fi) fails silently
+  localNetwork: ['NSLocalNetworkUsageDescription'],
 };
 
 /** Default copy for the always-stamped NSCameraUsageDescription (see "the webview baseline" in

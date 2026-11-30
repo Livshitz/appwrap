@@ -311,7 +311,7 @@ export interface AppwrapConfig {
    * `camera: false` to opt out (only for an app with no file inputs at all), or your own string to
    * replace the default copy. */
   permissions?: Partial<
-    Record<'location' | 'photos' | 'camera' | 'microphone' | 'faceid' | 'calendar' | 'contacts' | 'motion' | 'tracking', string | false>
+    Record<'location' | 'photos' | 'camera' | 'microphone' | 'faceid' | 'calendar' | 'contacts' | 'motion' | 'tracking' | 'localNetwork', string | false>
   >;
   /** App Tracking Transparency tracking domains (iOS, `tracking` module). When the module is active
    * the CLI sets the privacy manifest's `NSPrivacyTracking` → true and fills `NSPrivacyTrackingDomains`
