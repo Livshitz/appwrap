@@ -5,6 +5,7 @@ import { APPWRAP_GLOBALS_JS, NATIVE_FEEL_JS, capabilityGuardJs, serviceWorkerGua
 import { envGlobalsJs } from './env';
 import { createUiDelegate } from './ios-ui-delegate';
 import { appwrapNativeLog } from './native-log';
+import { trustAnchorFor, pemBody } from './trust-anchors';
 
 /**
  * iOS CustomWebView — configures WKWebView before creation (inline media,
@@ -73,6 +74,28 @@ function hostOfUrl(url: string): string {
 }
 
 /**
+ * Does `trust` validate with `pem` as its ONLY anchor? System roots are ignored for this evaluation; the trust's own
+ * SSL policy (set by WebKit for the challenged host) still checks the host/IP SAN, validity and signatures.
+ */
+// Security.framework C functions (signatures as in @nativescript/types-ios objc!Security.d.ts). Declared here rather
+// than referencing that whole file: it re-types globals and breaks inference elsewhere (handlers-parity TS7011).
+declare function SecCertificateCreateWithData(allocator: any, data: NSData): any;
+declare function SecTrustSetAnchorCertificates(trust: any, anchorCertificates: NSArray<any> | any[]): number;
+declare function SecTrustSetAnchorCertificatesOnly(trust: any, anchorCertificatesOnly: boolean): number;
+declare function SecTrustEvaluateWithError(trust: any, error: interop.Pointer | interop.Reference<NSError>): boolean;
+function evaluateWithPinnedCa(trust: any, pem: string): boolean {
+  try {
+    const der = NSData.alloc().initWithBase64EncodedStringOptions(pemBody(pem), NSDataBase64DecodingOptions.IgnoreUnknownCharacters);
+    const ca = der && SecCertificateCreateWithData(null, der);
+    return !!ca && SecTrustSetAnchorCertificates(trust, NSArray.arrayWithObject(ca)) === 0
+      && SecTrustSetAnchorCertificatesOnly(trust, true) === 0 && SecTrustEvaluateWithError(trust, null);
+  } catch (e) {
+    appendWebLog(`[native:trust] evaluate threw: ${e}`);
+    return false;
+  }
+}
+
+/**
  * DEBUG-ONLY dev-server cert trust. A `WKNavigationDelegate` that accepts the server-trust challenge for
  * the ONE build-time host (`SHELL_CONFIG.serverUrl`, NOT the switchable override) and ONLY in a debug build — so `appwrap dev`
  * against a local vite HTTPS server with a self-signed cert loads on-device with NO per-device CA install
@@ -108,6 +131,16 @@ class DevCertNavDelegate extends NSObject implements WKNavigationDelegate {
   ): void {
     const space = challenge.protectionSpace;
     const stripPort = (h: string) => h.replace(/:\d+$/, '');
+    // App-pinned private CA (bridge.trust, trust-anchors.ts) — ALL builds: the host gate + app-only setter scope it.
+    const pem = space.authenticationMethod === NSURLAuthenticationMethodServerTrust && space.serverTrust
+      ? trustAnchorFor(space.host) : undefined;
+    if (pem) {
+      const ok = evaluateWithPinnedCa(space.serverTrust, pem);
+      appendWebLog(`[native:trust] ${space.host}: pinned CA ${ok ? 'accepted' : 'REJECTED'}`);
+      if (ok) completionHandler(NSURLSessionAuthChallengeDisposition.UseCredential, NSURLCredential.credentialForTrust(space.serverTrust));
+      else completionHandler(NSURLSessionAuthChallengeDisposition.CancelAuthenticationChallenge, null);
+      return;
+    }
     const allowedHost = stripPort(hostOfUrl(SHELL_CONFIG.serverUrl));
     if (
       SHELL_CONFIG.debug && !!allowedHost &&

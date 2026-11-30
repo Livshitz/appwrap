@@ -11,6 +11,7 @@ import { consumePendingBackgroundTaskId } from './background-context';
 import { settleShare, photoAssetKind, type ShareOutcome, type SaveToPhotosOutcome } from './share-outcome';
 import { appwrapNativeLog } from './native-log';
 import { grantOrigin, originGrants } from './bridge-origin';
+import { setTrustAnchor } from './trust-anchors';
 
 /** Debug-only native diagnostic line → Documents/appwrap-web.log (`appwrap logs ios`). */
 const dlog = (line: string) => { if (SHELL_CONFIG.debug) appwrapNativeLog(line); };
@@ -65,6 +66,8 @@ export function registerHandlers(): void {
   // Origin grants (bridge-origin.ts): trusted origins only — `bridge.` is never foreign-allowed nor grantable.
   bridge.register('bridge.grant', ({ origin, methods }: { origin: string; methods: string[] }) => { grantOrigin(origin, methods); return originGrants(); });
   bridge.register('bridge.grants', () => originGrants());
+  // Pin a private CA to ONE host (trust-anchors.ts); `ca: ''` removes. App origin only (bridge.* is never grantable).
+  bridge.register('bridge.trust', ({ host, ca }: { host: string; ca: string }) => ({ hosts: setTrustAnchor(host, ca) }));
 
   bridge.register('app.handshake', () => {
     // The PWA's JS is now live → flush any deep link buffered during launch.

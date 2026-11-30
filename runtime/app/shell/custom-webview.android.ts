@@ -6,6 +6,8 @@ import { envGlobalsJs } from './env';
 import { handleWebPermissionRequest } from './android-helpers';
 import { showFileChooser } from './file-chooser.android';
 import { hostOf } from './env-switcher';
+import { appwrapNativeLog } from './native-log';
+import { trustAnchorFor, pemBody } from './trust-anchors';
 import { TRANSPORT_SHIM, PROMPT_PREFIX, CHUNK_PREFIX, takeChunk } from './prompt-transport';
 
 // `android` + `java` resolve to the real types-android namespaces (no declare needed).
@@ -532,6 +534,28 @@ function createAssetServingClient(): android.webkit.WebViewClient {
     5: 'the certificate is invalid',
   };
 
+  // Chromium already did the handshake (the server proved its key) and checked everything but the anchor; the ONLY
+  // tolerated error is SSL_UNTRUSTED (3) - a hostname mismatch / expiry / invalid cert still cancels. Then the leaf
+  // must be signed DIRECTLY by the pinned CA (SslError carries the leaf only, so an intermediate is unsupported) and
+  // both must be in their validity window. Never a fingerprint compare (the CA cert is public).
+  const sslErrorValidatesToPinnedCa = (error: android.net.http.SslError, pem: string): boolean => {
+    try {
+      for (const code of [0, 1, 2, 4, 5]) if (error.hasError(code)) return false;
+      const leaf = (error.getCertificate() as any)?.getX509Certificate?.() as java.security.cert.X509Certificate | null; // API 29+
+      if (!leaf) return false;
+      const der = android.util.Base64.decode(pemBody(pem), android.util.Base64.DEFAULT);
+      const ca = java.security.cert.CertificateFactory.getInstance('X.509')
+        .generateCertificate(new java.io.ByteArrayInputStream(der)) as java.security.cert.X509Certificate;
+      ca.checkValidity();
+      leaf.checkValidity();
+      leaf.verify(ca.getPublicKey()); // throws unless the pinned CA signed this leaf
+      return true;
+    } catch (e) {
+      appwrapNativeLog(`[native:trust] pinned CA check failed: ${e}`);
+      return false;
+    }
+  };
+
   // DEBUG-ONLY dev-server cert trust (Android parity with the iOS WKNavigationDelegate). `appwrap dev`
   // points at a LAN dev server that almost always uses a self-signed / mkcert TLS cert the device's
   // trust store doesn't know — the WebView would otherwise hard-fail with ERR_CERT_AUTHORITY_INVALID.
@@ -554,6 +578,13 @@ function createAssetServingClient(): android.webkit.WebViewClient {
       // resources on an alt port share one self-signed cert) — same `hostOf` normalization + port strip.
       const stripPort = (h: string) => h.replace(/:\d+$/, '');
       const errUrl = String(error?.getUrl?.() ?? '');
+      // App-pinned private CA (bridge.trust, trust-anchors.ts) - ALL builds and loaders; host gate + app-only setter scope it.
+      const pem = trustAnchorFor(hostOf(errUrl));
+      if (pem) {
+        const ok = sslErrorValidatesToPinnedCa(error, pem);
+        appwrapNativeLog(`[native:trust] ${stripPort(hostOf(errUrl))}: pinned CA ${ok ? 'accepted' : 'REJECTED'}`);
+        if (ok) { handler.proceed(); return; }
+      }
       const allowedHost = stripPort(hostOf(SHELL_CONFIG.serverUrl));
       const errHost = stripPort(hostOf(errUrl));
       if (SHELL_CONFIG.debug && SHELL_CONFIG.loader === 'server' && !!allowedHost && errHost === allowedHost) {
