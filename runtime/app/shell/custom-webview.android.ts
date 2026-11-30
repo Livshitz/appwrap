@@ -587,7 +587,7 @@ function createAssetServingClient(): android.webkit.WebViewClient {
       }
       const allowedHost = stripPort(hostOf(SHELL_CONFIG.serverUrl));
       const errHost = stripPort(hostOf(errUrl));
-      if (SHELL_CONFIG.debug && SHELL_CONFIG.loader === 'server' && !!allowedHost && errHost === allowedHost) {
+      if (!pem && SHELL_CONFIG.debug && SHELL_CONFIG.loader === 'server' && !!allowedHost && errHost === allowedHost) { // a pinned host never falls back to the dev-cert pass
         console.warn('AppWrap: trusting self-signed dev-server cert (debug + host-scoped):', errHost);
         handler.proceed();
         return;
