@@ -784,7 +784,7 @@ function stampEntitlements(outDir: string, cfg: AppwrapConfig, req: NativeReqs):
   if (!existsSync(iosDir)) return;
   const file = join(iosDir, 'app.entitlements');
   const ent: Record<string, boolean | string | string[]> = { ...req.iosEntitlements, ...cfg.iosEntitlements };
-  if (cfg.defaultBrowser) ent['com.apple.developer.web-browser'] = true;
+  if (cfg.defaultBrowser === true) ent['com.apple.developer.web-browser'] = true;
   if (!!cfg.push?.enabled && cfg.push?.ios !== false) ent['aps-environment'] = cfg.push.apsEnvironment ?? 'development';
   // Resolve build tokens in entitlement values (e.g. a module's `__APP_GROUP__` → group.<appId>) so a
   // module declaring an app-derived entitlement (widget's App Group) needs no hardcoded stamper case.

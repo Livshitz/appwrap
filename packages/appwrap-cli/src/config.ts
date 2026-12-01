@@ -179,8 +179,10 @@ export interface AppwrapConfig {
   /** Lets the user pick this app as the system default browser. iOS: http/https join CFBundleURLSchemes +
    * the `com.apple.developer.web-browser` entitlement (Apple grants it on request — a profile without it
    * fails signing). Android: a VIEW/BROWSABLE http(s) filter + APP_BROWSER on the main activity. The app
-   * receives tapped links via `kit.lifecycle` deep links and must load any URL. */
-  defaultBrowser?: boolean;
+   * receives tapped links via `kit.lifecycle` deep links and must load any URL.
+   * `'schemes'` = everything but the iOS entitlement: Apple only grants it to a build (App Store / public
+   * TestFlight) that already declares http/https, so ship 'schemes' first, `true` once granted. */
+  defaultBrowser?: boolean | 'schemes';
   /** Android App Links: https hosts whose `https://<host>/...` links open the app directly (the
    * Android equivalent of iOS Universal Links / associated-domains `applinks:`). Each host gets an
    * `android:autoVerify="true"` VIEW intent-filter in the manifest. Verification ALSO requires the host
