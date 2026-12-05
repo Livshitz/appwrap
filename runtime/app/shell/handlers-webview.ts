@@ -339,6 +339,9 @@ function registerIos(): void {
     const target = String(url ?? '');
     if (!target) throw err('NATIVE_ERROR', 'webview.open: empty url');
     return onMain(() => {
+      // (the overlay already shows this key's page — the app page reloaded around it, e.g. back from another page): keep
+      // it live, no reload (a reload loses the page's state: a half-done sign-in)
+      const live = !!wv && key !== undefined && String(key) === historyKey;
       if (!wv) create(inset(top), inset(bottom));
       setInsets(top, bottom, contentTop);
       wv!.hidden = false;
@@ -346,7 +349,7 @@ function registerIos(): void {
       fabFront();
       // (a restored list loads its current page; another url goes on top of it, keeping it to go back to)
       const restored = key !== undefined && restoreHistory(String(key));
-      if (!restored || wv!.backForwardList.currentItem?.URL?.absoluteString !== target) load(target);
+      if (!live && (!restored || wv!.backForwardList.currentItem?.URL?.absoluteString !== target)) load(target);
       return state();
     });
   });
@@ -837,12 +840,13 @@ function registerAndroid(): void {
     const target = String(url ?? '');
     if (!target) throw err('NATIVE_ERROR', 'webview.open: empty url');
     return onMain(() => {
+      const live = !!wv && key !== undefined && String(key) === historyKey; // (as on iOS: this key's page is up — keep it, no reload)
       if (!wv) { insets = { top: inset(top), bottom: inset(bottom), contentTop: inset(contentTop), collapse: inset(collapse) }; create(); }
       else setInsets(top, bottom, contentTop, collapse);
       // (a restored list loads its current page; another url goes on top of it, keeping it to go back to)
       const restored = key !== undefined && restoreHistory(String(key));
       reveal();
-      if (!restored || wv.getUrl() !== target) load(target);
+      if (!live && (!restored || wv.getUrl() !== target)) load(target);
       return state();
     });
   });
