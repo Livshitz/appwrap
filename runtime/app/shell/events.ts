@@ -4,12 +4,14 @@ import { bridge } from './bridge';
 import { connectivityStatus } from './handlers-extended';
 import { startThermalForwarding } from './thermal';
 import { isEnvDeepLink, handleEnvDeepLink } from './env-switcher';
+import { DeepLinkGate } from './deeplink-gate';
 
 /** A notification-tap payload as the PWA receives it (`parseApnsPayload` / the FCM intent extras). */
 export type PushTapPayload = { data: Record<string, unknown>; title?: string; body?: string };
 
-let pendingDeepLink: string | null = null;
-// A cold-launch env-switch deep link (`<scheme>://env?url=…`). Buffered like `pendingDeepLink` until the
+// Warm links held across a page (re)load, cold ones until the handshake (deeplink-gate.ts).
+const links = new DeepLinkGate({ emit: (url) => bridge.emit('deeplink.open', { url }) });
+// A cold-launch env-switch deep link (`<scheme>://env?url=…`). Buffered like a cold deep link until the
 // PWA handshake, so the confirm dialog + WebView reload run when the shell is actually ready (not during
 // iOS didFinishLaunching / the Android launch-intent read, when no WebView exists yet).
 let pendingEnvDeepLink: string | null = null;
@@ -58,8 +60,7 @@ export function onDeepLink(url: string): void {
     else pendingEnvDeepLink = url; // cold launch — replay on the first page load (or handshake), whichever is first
     return;
   }
-  if (pwaReady) bridge.emit('deeplink.open', { url });
-  else pendingDeepLink = url; // buffer until the PWA handshakes — delivered IN the handshake response
+  links.link(url, pwaReady); // not ready / mid-load: held — delivered IN the handshake response, or after the load
 }
 
 /**
@@ -68,8 +69,7 @@ export function onDeepLink(url: string): void {
  * Returns null when the launch wasn't from a link (or it was already consumed / delivered warm).
  */
 export function consumePendingDeepLink(): string | null {
-  let url = pendingDeepLink;
-  pendingDeepLink = null;
+  let url = links.consumePending();
   // Re-apply the transformer: an iOS cold-launch link is ingested in didFinishLaunching, BEFORE
   // main-page init registers transformers (e.g. shareTarget's gfile=→file= relocation) — so the
   // buffered URL may still be raw. Transformers are idempotent (guard on their own markers), so a
@@ -139,6 +139,10 @@ export function onPwaHandshake(): void {
   }
   flushPendingEnvDeepLink();
 }
+
+/** iOS: a main-frame load started / ended (the WKWebView navigation delegate) — links wait for the new page. */
+export function onMainFrameLoadStarted(): void { links.loadStarted(); }
+export function onMainFrameLoadEnded(): void { links.loadEnded(pwaReady); }
 
 /** The WebView finished a main-frame load — success OR failure (a broken env never handshakes). */
 export function onShellLoaded(): void {

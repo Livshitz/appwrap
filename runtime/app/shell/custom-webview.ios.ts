@@ -5,6 +5,7 @@ import { APPWRAP_GLOBALS_JS, NATIVE_FEEL_JS, capabilityGuardJs, serviceWorkerGua
 import { envGlobalsJs } from './env';
 import { createUiDelegate } from './ios-ui-delegate';
 import { appwrapNativeLog } from './native-log';
+import { onMainFrameLoadStarted, onMainFrameLoadEnded } from './events';
 import { trustAnchorFor, pemBody } from './trust-anchors';
 
 /**
@@ -192,18 +193,22 @@ class DevCertNavDelegate extends NSObject implements WKNavigationDelegate {
     }
   }
   webViewDidStartProvisionalNavigation(webView: WKWebView, navigation: any): void {
+    onMainFrameLoadStarted(); // (a tapped link arriving now waits for the new page)
     if (this.fbResponds('webView:didStartProvisionalNavigation:')) (this.fallback as any).webViewDidStartProvisionalNavigation(webView, navigation);
   }
   webViewDidCommitNavigation(webView: WKWebView, navigation: any): void {
     if (this.fbResponds('webView:didCommitNavigation:')) (this.fallback as any).webViewDidCommitNavigation(webView, navigation);
   }
   webViewDidFinishNavigation(webView: WKWebView, navigation: any): void {
+    onMainFrameLoadEnded();
     if (this.fbResponds('webView:didFinishNavigation:')) (this.fallback as any).webViewDidFinishNavigation(webView, navigation);
   }
   webViewDidFailNavigationWithError(webView: WKWebView, navigation: any, error: NSError): void {
+    onMainFrameLoadEnded();
     if (this.fbResponds('webView:didFailNavigation:withError:')) (this.fallback as any).webViewDidFailNavigationWithError(webView, navigation, error);
   }
   webViewDidFailProvisionalNavigationWithError(webView: WKWebView, navigation: any, error: NSError): void {
+    onMainFrameLoadEnded();
     if (this.fbResponds('webView:didFailProvisionalNavigation:withError:')) (this.fallback as any).webViewDidFailProvisionalNavigationWithError(webView, navigation, error);
   }
   // iOS kills the WebContent process (memory limit, jetsam, crash) and the WKWebView then sits on an
@@ -216,6 +221,7 @@ class DevCertNavDelegate extends NSObject implements WKNavigationDelegate {
     const url = webView.URL?.absoluteString ?? '';
     const home = !url || url === 'about:blank' || kills.length > 1;
     appendWebLog(`[native:webview] WebContent terminated (${kills.length} in 60s) url=${url || '-'} -> ${home ? 'start url' : 'reload'}`);
+    onMainFrameLoadStarted(); // (the dead page dropped any link handed to it just now; the reload delivers it)
     if (this.fbResponds('webViewWebContentProcessDidTerminate:')) (this.fallback as any).webViewWebContentProcessDidTerminate(webView);
     const start = NSURL.URLWithString(SHELL_CONFIG.serverUrl);
     if (home && start) webView.loadRequest(NSURLRequest.requestWithURL(start));
