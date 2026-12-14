@@ -1463,7 +1463,17 @@ function stampManualSigning(outDir: string, cfg: AppwrapConfig, ctx?: { configPa
   // from the profile (dropping app.entitlements — e.g. declared-age-range); signing the archive
   // itself is what preserves them, so the store lane rides this same manual stamp.
   const kind: ProvKind | 'device' = process.env.APPWRAP_SIGNING_KIND === 'appstore' ? 'appstore' : 'device';
-  const identity = kind === 'appstore' ? 'Apple Distribution' : 'Apple Development';
+  // APPWRAP_SIGN_IDENTITY: a cert with another common name (e.g. "iPhone Distribution", the iOS-only type
+  // ASC still mints when the team's "Apple Distribution" slots are full).
+  const identity = process.env.APPWRAP_SIGN_IDENTITY?.trim() || (kind === 'appstore' ? 'Apple Distribution' : 'Apple Development');
+  // APPWRAP_KEYCHAIN + APPWRAP_KEYCHAIN_PASSWORD: unlock the dedicated signing keychain first. Non-login
+  // keychains come back locked after a reboot, and a locked one fails codesign with errSecInternalComponent
+  // (or a password dialog nobody headless can answer).
+  const kc = process.env.APPWRAP_KEYCHAIN?.trim(), kcPw = process.env.APPWRAP_KEYCHAIN_PASSWORD;
+  if (kc && kcPw) {
+    try { execFileSync('security', ['unlock-keychain', '-p', kcPw, kc], { stdio: 'ignore' }); console.log(`  keychain ← unlocked ${kc}`); }
+    catch { console.error(`  ✗ could not unlock signing keychain ${kc} (wrong APPWRAP_KEYCHAIN_PASSWORD?)`); process.exit(1); }
+  }
   // Don't pin interactive picks from the store lane — the single signingProfiles map is keyed by
   // bundle id only, so a store pin would clobber the device pin (and vice versa).
   const pinCtx = kind === 'device' ? ctx : undefined;
