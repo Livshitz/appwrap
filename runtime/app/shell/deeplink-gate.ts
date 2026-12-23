@@ -5,27 +5,30 @@
  * not the link. Now: during a load the link is held, and one emitted just before a load starts (the process
  * was already dead, its termination reported only on return) is taken back. After the load the page gets it,
  * either in its handshake response (consumePending) or, for a page that never handshakes, as the event.
+ * A notification tap (T = its payload) goes the same way, except `takeBack: 'death'`: a page may answer a tap by
+ * loading another one, and that load must not hand it the same tap again.
  */
-export class DeepLinkGate {
+export class DeepLinkGate<T = string> {
   private loading = false;
-  private pending: string | null = null;
-  private last: { url: string; at: number } | null = null;
+  private pending: T | null = null;
+  private last: { url: T; at: number } | null = null;
 
-  public constructor(public options?: Partial<DeepLinkGateOptions>) {
-    this.options = { ...new DeepLinkGateOptions(), ...options };
+  public constructor(public options?: Partial<DeepLinkGateOptions<T>>) {
+    this.options = { ...new DeepLinkGateOptions<T>(), ...options };
   }
 
   /** A link arrived. `ready` = a page handshaked in this process. Emits now, or holds it. */
-  link(url: string, ready: boolean): void {
+  link(url: T, ready: boolean): void {
     if (ready && !this.loading) this.emit(url);
     else this.pending = url;
   }
 
-  /** A main-frame load started: hold links; take back one emitted just now (it may have hit a dead page). */
-  loadStarted(): void {
+  /** A main-frame load started: hold links; take back one emitted just now (it may have hit a dead page).
+   *  `died`: the page's process was gone, for certain. */
+  loadStarted(died = false): void {
     this.loading = true;
     const o = this.options!;
-    if (!this.pending && this.last && o.now!() - this.last.at < o.reloadGraceMs!) this.pending = this.last.url;
+    if (!this.pending && this.last && (died || o.takeBack === 'load') && o.now!() - this.last.at < o.reloadGraceMs!) this.pending = this.last.url;
     this.last = null;
   }
 
@@ -38,20 +41,22 @@ export class DeepLinkGate {
   }
 
   /** Read-once: the held link, for the handshake response. */
-  consumePending(): string | null {
+  consumePending(): T | null {
     const u = this.pending;
     this.pending = null;
     return u;
   }
 
-  private emit(url: string): void {
+  private emit(url: T): void {
     this.last = { url, at: this.options!.now!() };
     this.options!.emit!(url);
   }
 }
 
-export class DeepLinkGateOptions {
-  emit?: (url: string) => void = () => {};
+export class DeepLinkGateOptions<T = string> {
+  emit?: (url: T) => void = () => {};
+  /** When one emitted just now is taken back: at any load, or only when the page's process died. */
+  takeBack?: 'load' | 'death' = 'load';
   now?: () => number = () => Date.now();
   schedule?: (fn: () => void, ms: number) => void = (fn, ms) => void setTimeout(fn, ms);
   /** A load starting this soon after an emit re-delivers that link. */

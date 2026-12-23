@@ -221,7 +221,7 @@ class DevCertNavDelegate extends NSObject implements WKNavigationDelegate {
     const url = webView.URL?.absoluteString ?? '';
     const home = !url || url === 'about:blank' || kills.length > 1;
     appendWebLog(`[native:webview] WebContent terminated (${kills.length} in 60s) url=${url || '-'} -> ${home ? 'start url' : 'reload'}`);
-    onMainFrameLoadStarted(); // (the dead page dropped any link handed to it just now; the reload delivers it)
+    onMainFrameLoadStarted(true); // (the dead page dropped any link or notification tap handed to it just now; the reload delivers it)
     if (this.fbResponds('webViewWebContentProcessDidTerminate:')) (this.fallback as any).webViewWebContentProcessDidTerminate(webView);
     const start = NSURL.URLWithString(SHELL_CONFIG.serverUrl);
     if (home && start) webView.loadRequest(NSURLRequest.requestWithURL(start));

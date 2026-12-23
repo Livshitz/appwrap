@@ -53,3 +53,26 @@ describe('DeepLinkGate', () => {
     expect(out).toEqual(['https://a.com']);
   });
 });
+
+describe('notification taps (Para #2290)', () => {
+  const tapRig = () => {
+    let t = 0; const out: string[] = []; const timers: (() => void)[] = [];
+    const g = new DeepLinkGate<{ open: string }>({ takeBack: 'death', emit: (p) => out.push(p.open), now: () => t, schedule: (fn) => void timers.push(fn) });
+    return { g, out, tick: (ms: number) => (t += ms), fire: () => timers.splice(0).forEach((f) => f()) };
+  };
+  test('tapped while the closed page loads again: the new page gets it, once', () => {
+    const { g, out, fire } = tapRig();
+    g.loadStarted(true); g.loadStarted(); g.link({ open: 'inbox' }, true); expect(out).toEqual([]);
+    g.loadEnded(true); fire(); expect(out).toEqual(['inbox']);
+  });
+  test('handed to a page iOS had already closed: handed to the new one', () => {
+    const { g, out, tick, fire } = tapRig();
+    g.link({ open: 'inbox' }, true); tick(300); g.loadStarted(true); g.loadStarted(); g.loadEnded(true); fire();
+    expect(out).toEqual(['inbox', 'inbox']);
+  });
+  test('the page answers the tap by loading another page: that one does not get the tap again', () => {
+    const { g, out, tick, fire } = tapRig();
+    g.link({ open: 'inbox' }, true); tick(300); g.loadStarted(); g.loadEnded(true); fire();
+    expect(out).toEqual(['inbox']);
+  });
+});

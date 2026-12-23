@@ -11,11 +11,12 @@ export type PushTapPayload = { data: Record<string, unknown>; title?: string; bo
 
 // Warm links held across a page (re)load, cold ones until the handshake (deeplink-gate.ts).
 const links = new DeepLinkGate({ emit: (url) => bridge.emit('deeplink.open', { url }) });
+// Notification taps the same: iOS often closed the page in the background, so a tap reaches the app while it reloads.
+const taps = new DeepLinkGate<PushTapPayload>({ emit: (payload) => bridge.emit('push.tap', payload), takeBack: 'death' });
 // A cold-launch env-switch deep link (`<scheme>://env?url=…`). Buffered like a cold deep link until the
 // PWA handshake, so the confirm dialog + WebView reload run when the shell is actually ready (not during
 // iOS didFinishLaunching / the Android launch-intent read, when no WebView exists yet).
 let pendingEnvDeepLink: string | null = null;
-let pendingPushTap: PushTapPayload | null = null;
 let pendingShortcut: string | null = null;
 // True only once the PWA's JS has handshaked — i.e. the WebView is actually
 // running our bundle and about to subscribe. Native page-load is too early:
@@ -113,8 +114,7 @@ export function onUserActivity(activity: any): boolean {
  * UNUserNotificationCenter delegate (handlers-push `onRemoteMessage`, tapped=true). iOS used to
  * `bridge.emit` directly and so had no cold-start buffering at all. */
 export function onPushTap(payload: PushTapPayload): void {
-  if (pwaReady) bridge.emit('push.tap', payload);
-  else pendingPushTap = payload;
+  taps.link(payload, pwaReady); // not ready / mid-load: held for the page that comes
 }
 
 /**
@@ -127,11 +127,8 @@ export function onPushTap(payload: PushTapPayload): void {
 export function onPwaHandshake(): void {
   if (pwaReady) return;
   pwaReady = true;
-  if (pendingPushTap) {
-    const payload = pendingPushTap;
-    pendingPushTap = null;
-    setTimeout(() => bridge.emit('push.tap', payload), 500);
-  }
+  const tap = taps.consumePending();
+  if (tap) setTimeout(() => taps.link(tap, true), 500);
   if (pendingShortcut) {
     const id = pendingShortcut;
     pendingShortcut = null;
@@ -141,8 +138,8 @@ export function onPwaHandshake(): void {
 }
 
 /** iOS: a main-frame load started / ended (the WKWebView navigation delegate) — links wait for the new page. */
-export function onMainFrameLoadStarted(): void { links.loadStarted(); }
-export function onMainFrameLoadEnded(): void { links.loadEnded(pwaReady); }
+export function onMainFrameLoadStarted(died = false): void { links.loadStarted(died); taps.loadStarted(died); }
+export function onMainFrameLoadEnded(): void { links.loadEnded(pwaReady); taps.loadEnded(pwaReady); }
 
 /** The WebView finished a main-frame load — success OR failure (a broken env never handshakes). */
 export function onShellLoaded(): void {
