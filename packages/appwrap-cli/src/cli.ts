@@ -1176,8 +1176,8 @@ function stampIOSDisplayName(outDir: string, cfg: AppwrapConfig, req: NativeReqs
   // Read by the native AppwrapKeyboardAccessory +load (runtime App_Resources/iOS/src) — no JS involved.
   if (cfg.iosHideKeyboardAccessory) extras.push(`  <key>AppwrapHideKeyboardAccessory</key>\n  <true/>`);
   if (cfg.iosKeyboardWithoutUserAction) extras.push(`  <key>AppwrapKeyboardWithoutUserAction</key>\n  <true/>`);
-  // URL schemes the app answers: its own deep-link scheme + http/https when it can be the default browser.
-  const schemes = [cfg.urlScheme, ...(cfg.defaultBrowser ? ['http', 'https'] : [])].filter(Boolean);
+  // URL schemes the app answers: its own deep-link scheme, extraUrlSchemes + http/https when it can be the default browser.
+  const schemes = [cfg.urlScheme, ...(cfg.extraUrlSchemes ?? []), ...(cfg.defaultBrowser ? ['http', 'https'] : [])].filter(Boolean);
   if (schemes.length) {
     extras.push(
       `  <key>CFBundleURLTypes</key>\n  <array>\n    <dict>\n      <key>CFBundleTypeRole</key>\n      <string>Editor</string>\n      <key>CFBundleURLName</key>\n      <string>${cfg.id}</string>\n      <key>CFBundleURLSchemes</key>\n      <array>\n${schemes.map((x) => `        <string>${x}</string>`).join('\n')}\n      </array>\n    </dict>\n  </array>`
@@ -1865,11 +1865,11 @@ function stampAndroidAppName(outDir: string, cfg: AppwrapConfig, req: NativeReqs
   if (existsSync(manifest)) {
     let src = readFileSync(manifest, 'utf8');
     if (cfg.urlScheme) src = src.replace(/android:scheme="[^"]*"/, `android:scheme="${cfg.urlScheme}"`);
-    // Extra OAuth redirect schemes (e.g. Google's `com.googleusercontent.apps.<client>`) as additional
+    // extraUrlSchemes + OAuth redirect schemes (e.g. Google's `com.googleusercontent.apps.<client>`) as additional
     // BROWSABLE <data> on the deep-link filter, so the Custom Tab redirect re-enters the app instead of
     // web-searching an unhandled scheme. Idempotent marker → re-sync-safe. See config.oauthRedirectSchemes.
     {
-      const extra = (cfg.oauthRedirectSchemes ?? []).filter(Boolean);
+      const extra = [...(cfg.extraUrlSchemes ?? []), ...(cfg.oauthRedirectSchemes ?? [])].filter(Boolean);
       const body = extra.map((s) => `\n\t\t\t<data android:scheme="${esc(s)}" />`).join('') + (extra.length ? '\n\t\t\t' : '');
       src = src.replace(
         /<!-- appwrap:oauth-redirect-schemes -->[\s\S]*?<!-- \/appwrap:oauth-redirect-schemes -->/,

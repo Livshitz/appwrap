@@ -176,6 +176,9 @@ export interface AppwrapConfig {
   desktop?: Record<string, unknown>;
   /** Custom URL scheme for deep links (e.g. "hellowrap" → hellowrap://...). */
   urlScheme?: string;
+  /** More URL schemes the app opens for, beside `urlScheme` (e.g. one its desktop app also answers): the same
+   * deep-link path, the whole link as written. iOS CFBundleURLSchemes + Android VIEW/BROWSABLE. */
+  extraUrlSchemes?: string[];
   /** Lets the user pick this app as the system default browser. iOS: http/https join CFBundleURLSchemes +
    * the `com.apple.developer.web-browser` entitlement (Apple grants it on request — a profile without it
    * fails signing). Android: a VIEW/BROWSABLE http(s) filter + APP_BROWSER on the main activity. The app
@@ -456,7 +459,7 @@ export const KNOWN_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'debugLog', 'defaultBrowser', 'desktop', 'devMenu', 'edgeToEdge', 'entry', 'icon', 'id', 'iosHideKeyboardAccessory', 'iosKeyboardExtraLift', 'iosKeyboardWithoutUserAction', 'insecureHosts', 'loader', 'modules', 'modulePacks', 'name',
   'androidLockTextZoom', 'envSwitcher', 'iosEntitlements', 'iosInfoPlist', 'neutralizeServiceWorker', 'oauthRedirectSchemes', 'openNewWindowsInBrowser', 'orientation', 'overrides', 'permissions',
   'plugins', 'push', 'pwaDist', 'queryPackages', 'queryUrlSchemes', 'serverUrl', 'shareTarget', 'signing', 'signingProfiles', 'statusBarStyle', 'store',
-  'splashHold', 'splashIcon', 'storekitConfig', 'targetedDevices', 'teamId', 'themeColor', 'trackingDomains', 'urlScheme',
+  'splashHold', 'splashIcon', 'storekitConfig', 'targetedDevices', 'teamId', 'themeColor', 'trackingDomains', 'urlScheme', 'extraUrlSchemes',
   'usesNonExemptEncryption', 'vendorPaths', 'version',
 ]);
 

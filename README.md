@@ -134,7 +134,8 @@ the PWA `manifest.json`** (`orientation` — `*-primary`/`*-secondary` normalize
 `targetedDevices` (`iphone` | `universal`, default `universal`) sets the iOS device family —
 `iphone` stamps `TARGETED_DEVICE_FAMILY=1` (`UIDeviceFamily=[1]`) so a phone-only app isn't forced
 to supply an iPad screenshot set at App Store submission; `universal` keeps NativeScript's iPhone+iPad default.
-`urlScheme` registers a deep-link scheme (`hellowrap://…` → `kit.lifecycle.onDeepLink`).
+`urlScheme` registers a deep-link scheme (`hellowrap://…` → `kit.lifecycle.onDeepLink`); `extraUrlSchemes` adds more
+(e.g. `['hello']`, the one your desktop app also answers), delivered the same way.
 `modules` (optional) is an opt-in capability allow-list — **present** → only the listed capabilities
 (plus always-on core) are advertised, permissioned, and compiled into the shell, so an app that
 doesn't use a capability doesn't bundle its handler or request its permission (lighter store build);

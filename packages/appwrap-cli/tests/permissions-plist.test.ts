@@ -175,3 +175,15 @@ describe('the plist baseline does not widen what the web layer may use', () => {
     } finally { cleanup(g.dir); }
   });
 });
+
+describe('extraUrlSchemes', () => {
+  test('registered on both platforms beside urlScheme, http/https and the OAuth redirects', () => {
+    const g = generate({ urlScheme: 'app-main', extraUrlSchemes: ['other'], defaultBrowser: 'schemes', oauthRedirectSchemes: ['com.x.oauth'] });
+    try {
+      const ios = g.plist.match(/<key>CFBundleURLSchemes<\/key>\s*<array>([\s\S]*?)<\/array>/)![1];
+      expect([...ios.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1])).toEqual(['app-main', 'other', 'http', 'https']);
+      const android = [...g.manifest.matchAll(/android:scheme="([^"]+)"/g)].map((m) => m[1]);
+      for (const s of ['app-main', 'other', 'com.x.oauth']) expect(android).toContain(s);
+    } finally { cleanup(g.dir); }
+  });
+});
