@@ -6,9 +6,10 @@ name: Publish to npm
 # A manual version bump in your commit is respected as-is (no double-bump).
 # Bump uses `bun pm version` (not `npm version`) because the examples' package.json use
 # `workspace:*` deps — npm's workspace-tree resolution chokes on that (EUNSUPPORTEDPROTOCOL),
-# bun's doesn't. Publish stays on `npm publish` (proven working auth via NODE_AUTH_TOKEN) —
+# bun's doesn't. Publish stays on `npm publish` (bun publish has no Trusted Publishing) —
 # `npm publish` doesn't walk the workspace graph so it never hits the workspace:* issue.
-# Auth: an npm *automation* token (bypasses 2FA/OTP), fetched from a secrets broker at publish time.
+# Auth: npm Trusted Publishing (OIDC), no token: on npmjs.com each package trusts this repo + this file's name
+# (publish-npm.yml: renaming it breaks the publish). An auth failure shows as E404 on the PUT.
 # The CLI's prepack (node scripts/stage-assets.mjs) bundles runtime/ + templates/ into its tarball.
 
 on:
@@ -17,7 +18,8 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: write # push the version bump commit
+  id-token: write # npm Trusted Publishing
 
 concurrency:
   group: publish-npm
@@ -37,29 +39,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24' # npm >= 11.5.1 is required for Trusted Publishing
           registry-url: 'https://registry.npmjs.org/'
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - name: Fetch npm token from secrets broker
-        # The npm token is NOT a per-repo secret: a repo-scoped NPM_TOKEN goes stale silently and every
-        # publish then dies on a 404. It is fetched at publish time from a scoped, read-only secrets
-        # broker, so rotating it in ONE place fixes every repo. The endpoint URL and its credential
-        # live in GitHub secrets (NPM_TOKEN_URL, NPM_BROKER_SECRET), never in this file.
-        env:
-          TOKEN_URL: ${{ secrets.NPM_TOKEN_URL }}
-          APP_SECRET: ${{ secrets.NPM_BROKER_SECRET }}
-        run: |
-          TOKEN=$(curl -fsS -H "x-app-secret: $APP_SECRET" "$TOKEN_URL" | jq -r '.value')
-          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::could not fetch npm token from secrets broker"; exit 1; }
-          echo "::add-mask::$TOKEN"
-          echo "NODE_AUTH_TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Bump if needed, then publish
-        env:
-          NODE_AUTH_TOKEN: ${{ env.NODE_AUTH_TOKEN }}
         run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
@@ -93,29 +80,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24' # npm >= 11.5.1 is required for Trusted Publishing
           registry-url: 'https://registry.npmjs.org/'
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - name: Fetch npm token from secrets broker
-        # The npm token is NOT a per-repo secret: a repo-scoped NPM_TOKEN goes stale silently and every
-        # publish then dies on a 404. It is fetched at publish time from a scoped, read-only secrets
-        # broker, so rotating it in ONE place fixes every repo. The endpoint URL and its credential
-        # live in GitHub secrets (NPM_TOKEN_URL, NPM_BROKER_SECRET), never in this file.
-        env:
-          TOKEN_URL: ${{ secrets.NPM_TOKEN_URL }}
-          APP_SECRET: ${{ secrets.NPM_BROKER_SECRET }}
-        run: |
-          TOKEN=$(curl -fsS -H "x-app-secret: $APP_SECRET" "$TOKEN_URL" | jq -r '.value')
-          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::could not fetch npm token from secrets broker"; exit 1; }
-          echo "::add-mask::$TOKEN"
-          echo "NODE_AUTH_TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Bump if needed, then publish
-        env:
-          NODE_AUTH_TOKEN: ${{ env.NODE_AUTH_TOKEN }}
         run: |
           NAME=$(node -p "require('./package.json').name")
           VERSION=$(node -p "require('./package.json').version")
