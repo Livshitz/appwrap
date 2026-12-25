@@ -2,7 +2,9 @@ import { Application, ApplicationSettings, Connectivity, Device, Utils, isAndroi
 import { bridge } from './bridge';
 import { onDeepLink } from './events';
 import { geoAuthAction } from './geo-auth';
-import { onRemoteMessage } from './handlers-push';
+import { onRemoteMessage, parseApnsPayload } from './handlers-push';
+import { answerPush, pushActions } from './push-actions';
+import { postJson } from './push-post';
 import { uiImageToDataUrl } from './ios-image';
 import { notifIdentity, notifActions, bestEffort, bestEffortAsync, type NotifIdentity, type NotifAction } from './notif-identity';
 import { resolveSoundName } from './notif-sound';
@@ -128,6 +130,17 @@ function ensureIosDelegates(): void {
       response: UNNotificationResponse,
       completionHandler: () => void
     ): void {
+      // A BUTTON of a remote push (bridge.pushActions) answers its server from here, the app stays closed. iOS keeps us
+      // running until completionHandler, for about 30 s.
+      const pressed = String(response.actionIdentifier ?? '');
+      if (isRemotePush(response.notification) && pressed && pressed !== UNNotificationDefaultActionIdentifier) {
+        const { data } = parseApnsPayload(response.notification.request.content.userInfo), cfg = pushActions();
+        answerPush(cfg, pressed, data, postJson)
+          .then((say) => { if (say) notifyNow(say.title, say.body); })
+          .catch((e) => console.error('[push] action failed', String(e)))
+          .then(() => completionHandler());
+        return;
+      }
       // Tapped REMOTE push → kit.push.onTap (with payload). Local notifs keep the deep-link path below.
       if (isRemotePush(response.notification)) onRemoteMessage(response.notification.request.content.userInfo, true);
       // userInfo may come back as an NSDictionary or an auto-marshalled JS object.
@@ -551,6 +564,35 @@ export function installForegroundNotificationDelegate(): void {
   ensureIosDelegates();
   notifDelegate = ForegroundNotificationDelegate.new();
   UNUserNotificationCenter.currentNotificationCenter().delegate = notifDelegate;
+  if (pushActions().categories.length) applyPushActions(); // before the first push of this launch can show its buttons
+}
+
+/** The app's push categories (push-actions.ts) → the center's set. */
+export function applyPushActions(): void {
+  if (!isIOS) return;
+  for (const k of [...notifCategories.keys()]) if (!k.startsWith(LOCAL_CATEGORY)) notifCategories.delete(k);
+  for (const c of pushActions().categories) {
+    const actions = NSMutableArray.alloc().init() as NSMutableArray<UNNotificationAction>;
+    for (const a of c.actions) {
+      const options = (a.unlock ? UNNotificationActionOptions.AuthenticationRequired : 0) | (a.destructive ? UNNotificationActionOptions.Destructive : 0);
+      actions.addObject(UNNotificationAction.actionWithIdentifierTitleOptions(a.id, a.title, options as UNNotificationActionOptions));
+    }
+    notifCategories.set(c.id, UNNotificationCategory.categoryWithIdentifierActionsIntentIdentifiersOptions(
+      c.id, actions as never, NSArray.array() as never, 0 as UNNotificationCategoryOptions));
+  }
+  syncCategories();
+}
+
+/** A plain local notification, now. */
+function notifyNow(title: string, body?: string): void {
+  const content = UNMutableNotificationContent.new();
+  content.title = title;
+  if (body) content.body = body;
+  content.sound = UNNotificationSound.defaultSound;
+  UNUserNotificationCenter.currentNotificationCenter().addNotificationRequestWithCompletionHandler(
+    UNNotificationRequest.requestWithIdentifierContentTrigger(`appwrap-push-${Date.now()}`, content, null as any),
+    (error) => { if (error) console.error('[push] could not tell the user', error.localizedDescription); }
+  );
 }
 
 /** Load an icon (http(s) URL or data-URI) into NSData for an INImage avatar. Sync
@@ -625,9 +667,15 @@ function communicationStylingAvailable(): boolean {
  * are accumulated here and re-set as a union. The identifier is a hash of the buttons, so the same
  * button set reuses one category instead of growing the set on every schedule call.
  */
+const LOCAL_CATEGORY = 'awcat-';
 const notifCategories = new Map<string, UNNotificationCategory>();
+function syncCategories(): void {
+  const set = NSMutableSet.alloc().init() as NSMutableSet<UNNotificationCategory>;
+  for (const c of notifCategories.values()) set.addObject(c);
+  UNUserNotificationCenter.currentNotificationCenter().setNotificationCategories(set as never);
+}
 function registerActionCategory(buttons: NotifAction[]): string {
-  const key = 'awcat-' + sha256Hex(buttons.map((b) => `${b.id}\u0000${b.title}`).join('\u0001')).slice(0, 24);
+  const key = LOCAL_CATEGORY + sha256Hex(buttons.map((b) => `${b.id}\u0000${b.title}`).join('\u0001')).slice(0, 24);
   if (!notifCategories.has(key)) {
     const actions = NSMutableArray.alloc().init() as NSMutableArray<UNNotificationAction>;
     for (const b of buttons) {
@@ -645,9 +693,7 @@ function registerActionCategory(buttons: NotifAction[]): string {
       )
     );
   }
-  const set = NSMutableSet.alloc().init() as NSMutableSet<UNNotificationCategory>;
-  for (const c of notifCategories.values()) set.addObject(c);
-  UNUserNotificationCenter.currentNotificationCenter().setNotificationCategories(set as never);
+  syncCategories();
   return key;
 }
 

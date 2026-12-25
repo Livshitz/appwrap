@@ -1,3 +1,5 @@
+import { setPushActions, type PushActionsConfig } from './push-actions';
+import { applyPushActions } from './handlers-extended';
 import { ApplicationSettings, Utils, isAndroid, isIOS } from '@nativescript/core';
 import { bridge } from './bridge';
 import { SHELL_CONFIG } from './config';
@@ -74,6 +76,9 @@ export function registerHandlers(): void {
     if (isIOS && ca) { try { NSURLSession.sharedSession.dataTaskWithURLCompletionHandler(NSURL.URLWithString(`https://${String(host).replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '')}/`), () => {}).resume(); } catch (e) { appwrapNativeLog(`[native:trust] local network touch failed: ${e}`); } }
     return { hosts };
   });
+
+  // Buttons on remote notifications that answer without opening the app (push-actions.ts). App origin only.
+  bridge.register('bridge.pushActions', (cfg: Partial<PushActionsConfig> | null) => { setPushActions(cfg); applyPushActions(); });
 
   bridge.register('app.handshake', () => {
     // The PWA's JS is now live → flush any deep link buffered during launch.

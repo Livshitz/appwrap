@@ -119,7 +119,7 @@ export function onFcmMessage(data: Record<string, string>, title?: string, body?
 
 /** APNs userInfo (NSDictionary or auto-marshalled object) → { data, title?, body? }. */
 // any: dual-path payload (NSDictionary vs marshalled JS object) probed dynamically below.
-function parseApnsPayload(userInfo: any): { data: Record<string, unknown>; title?: string; body?: string } {
+export function parseApnsPayload(userInfo: any): { data: Record<string, unknown>; title?: string; body?: string } {
   const data: Record<string, unknown> = {};
   let title: string | undefined;
   let body: string | undefined;
