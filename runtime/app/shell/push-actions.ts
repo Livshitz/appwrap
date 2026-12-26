@@ -9,12 +9,23 @@ import { ApplicationSettings } from '@nativescript/core';
  *               on a locked phone (UNNotificationActionOptions.AuthenticationRequired).
  *   replies:    a push names one with its top-level `reply` key. A press POSTs { action, ...the push's own top-level keys }
  *               as JSON to the first of `urls` that answers, natively. A push can only pick a target the app has set.
+ *
+ * A push may also carry buttons of its own, `actions` (top level): [{ id, title, unlock?, destructive?, open?, text?: { send, hint } }].
+ * iOS takes a notification's buttons from a category known before it shows, so an app's notification service extension
+ * registers one per push, named OWN_CATEGORY + …; the shell leaves those alone. `text`: a field to type in, POSTed as `text`.
+ * `open`: opens the app, as a tap on the notification does.
+ *
  *   failed:     the local notification shown when none answered. The server's own { message } is shown the same way.
  */
 export interface PushAction { id: string; title: string; unlock?: boolean; destructive?: boolean; }
 export interface PushCategory { id: string; actions: PushAction[]; }
 export interface PushReply { urls: string[]; headers?: Record<string, string>; }
 export interface PushActionsConfig { categories: PushCategory[]; replies: Record<string, PushReply>; failed?: { title: string; body?: string }; }
+
+/** Categories a notification service extension registered for a push's own buttons: never dropped by the shell. */
+export const OWN_CATEGORY = 'appwrap.push.';
+/** Is this button of the push one that opens the app? */
+export const opensApp = (action: string, data: Record<string, unknown>): boolean => Array.isArray(data.actions) && data.actions.some((a) => a?.id === action && !!a.open);
 
 const KEY = 'appwrap.pushActions';
 const NONE: PushActionsConfig = { categories: [], replies: {} };
@@ -38,14 +49,15 @@ export function setPushActions(cfg: Partial<PushActionsConfig> | null): PushActi
 export type PostJson = (url: string, headers: Record<string, string>, body: string) => Promise<{ status: number; text: string }>;
 
 /** A press → what to tell the user: null = nothing (it went through). Never throws. */
-export async function answerPush(cfg: PushActionsConfig, action: string, data: Record<string, unknown>, post: PostJson): Promise<{ title: string; body?: string } | null> {
+export async function answerPush(cfg: PushActionsConfig, action: string, data: Record<string, unknown>, post: PostJson, text?: string): Promise<{ title: string; body?: string } | null> {
   const failed = cfg.failed ?? { title: 'Not sent', body: 'Open the app to answer.' };
   const reply = cfg.replies[String(data.reply ?? '')];
   if (!reply) { console.warn('[push] action with no reply target'); return failed; }
+  const { actions: _, text: __, ...own } = data; // (what was typed is the user's alone, never the push's)
   for (const url of reply.urls) {
     const at = url.replace(/[?#].*$/, '');
     try {
-      const r = await post(url, { 'Content-Type': 'application/json', ...reply.headers }, JSON.stringify({ ...data, action }));
+      const r = await post(url, { 'Content-Type': 'application/json', ...reply.headers }, JSON.stringify({ ...own, action, ...(text !== undefined && { text }) }));
       let said: { message?: unknown } = {};
       try { said = JSON.parse(r.text) || {}; } catch { /* no JSON: the status says it */ }
       if (r.status >= 200 && r.status < 300) return said.message ? { title: failed.title, body: String(said.message) } : null;

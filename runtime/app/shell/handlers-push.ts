@@ -117,6 +117,12 @@ export function onFcmMessage(data: Record<string, string>, title?: string, body?
   bridge.emit('push.message', { data, title, body });
 }
 
+/** A list or an object inside a push → plain JS; anything else as it is. */
+function plain(v: any): any { // any: an NSArray / NSDictionary or an already marshalled value
+  if (typeof v?.objectAtIndex !== 'function' && typeof v?.objectForKey !== 'function') return v;
+  return JSON.parse(String(NSString.alloc().initWithDataEncoding(NSJSONSerialization.dataWithJSONObjectOptionsError(v, 0 as NSJSONWritingOptions), NSUTF8StringEncoding)));
+}
+
 /** APNs userInfo (NSDictionary or auto-marshalled object) → { data, title?, body? }. */
 // any: dual-path payload (NSDictionary vs marshalled JS object) probed dynamically below.
 export function parseApnsPayload(userInfo: any): { data: Record<string, unknown>; title?: string; body?: string } {
@@ -136,10 +142,10 @@ export function parseApnsPayload(userInfo: any): { data: Record<string, unknown>
     if (keys?.count != null) {
       for (let i = 0; i < keys.count; i++) {
         const k = String(keys.objectAtIndex(i));
-        if (k !== 'aps') data[k] = String(userInfo.objectForKey(k));
+        if (k !== 'aps') { const v = plain(userInfo.objectForKey(k)); data[k] = v !== null && typeof v === 'object' ? v : String(v); }
       }
     } else if (userInfo && typeof userInfo === 'object') {
-      for (const k of Object.keys(userInfo)) if (k !== 'aps') data[k] = (userInfo as any)[k];
+      for (const k of Object.keys(userInfo)) if (k !== 'aps') data[k] = plain((userInfo as any)[k]);
     }
   } catch {
     /* best-effort parse — never throw on an inbound message */

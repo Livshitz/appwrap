@@ -9,7 +9,7 @@ mock.module('@nativescript/core', () => ({
   Dialogs: {}, Utils: { dispatchToMainThread: (fn: () => void) => fn() }, Http: { request: async () => ({ content: null }) },
   isAndroid: false, isIOS: false, WebView: class {},
 }));
-const { answerPush, pushActions, setPushActions } = await import('../../../runtime/app/shell/push-actions');
+const { answerPush, opensApp, pushActions, setPushActions } = await import('../../../runtime/app/shell/push-actions');
 
 const cfg = {
   categories: [{ id: 'permit', actions: [{ id: 'approve', title: 'Approve', unlock: true }, { id: 'decline', title: 'Decline' }] }],
@@ -44,6 +44,14 @@ describe('push actions', () => {
     const refused = post({ status: 401, text: '' }); expect(await answerPush(cfg, 'approve', push, refused.fn)).toEqual(cfg.failed); expect(refused.calls).toHaveLength(1);
     const none = post(); expect(await answerPush(cfg, 'approve', { ...push, reply: 'https://evil' }, none.fn)).toEqual(cfg.failed); expect(none.calls).toHaveLength(0);
     expect(await answerPush(cfg, 'approve', push, post({ status: 200, text: '{"message":"Too late."}' }).fn)).toEqual({ title: 'Not sent', body: 'Too late.' });
+  });
+
+  test('a push\'s own buttons: one opens the app, a typed reply goes along, and a push cannot type for the user', async () => {
+    const own = { ...push, actions: [{ id: 'o0', title: 'Yes' }, { id: 'open', title: 'Open', open: true }], text: 'forged' };
+    expect([opensApp('open', own), opensApp('o0', own), opensApp('open', push)]).toEqual([true, false, false]);
+    const p = post({ status: 200, text: '{}' }, { status: 200, text: '{}' });
+    await answerPush(cfg, 'text', own, p.fn, 'both'); await answerPush(cfg, 'o0', own, p.fn);
+    expect(p.calls.map((c) => c.body)).toEqual([{ ...push, action: 'text', text: 'both' }, { ...push, action: 'o0' }]);
   });
 
   test('a push cannot name the action itself', async () => {

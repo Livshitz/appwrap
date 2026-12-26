@@ -3,7 +3,7 @@ import { bridge } from './bridge';
 import { onDeepLink } from './events';
 import { geoAuthAction } from './geo-auth';
 import { onRemoteMessage, parseApnsPayload } from './handlers-push';
-import { answerPush, pushActions } from './push-actions';
+import { answerPush, opensApp, OWN_CATEGORY, pushActions } from './push-actions';
 import { postJson } from './push-post';
 import { uiImageToDataUrl } from './ios-image';
 import { notifIdentity, notifActions, bestEffort, bestEffortAsync, type NotifIdentity, type NotifAction } from './notif-identity';
@@ -133,9 +133,10 @@ function ensureIosDelegates(): void {
       // A BUTTON of a remote push (bridge.pushActions) answers its server from here, the app stays closed. iOS keeps us
       // running until completionHandler, for about 30 s.
       const pressed = String(response.actionIdentifier ?? '');
-      if (isRemotePush(response.notification) && pressed && pressed !== UNNotificationDefaultActionIdentifier) {
-        const { data } = parseApnsPayload(response.notification.request.content.userInfo), cfg = pushActions();
-        answerPush(cfg, pressed, data, postJson)
+      const { data } = isRemotePush(response.notification) ? parseApnsPayload(response.notification.request.content.userInfo) : { data: {} };
+      if (isRemotePush(response.notification) && pressed && pressed !== UNNotificationDefaultActionIdentifier && !opensApp(pressed, data)) {
+        const typed = response instanceof UNTextInputNotificationResponse ? String(response.userText ?? '') : undefined;
+        answerPush(pushActions(), pressed, data, postJson, typed)
           .then((say) => { if (say) notifyNow(say.title, say.body); })
           .catch((e) => console.error('[push] action failed', String(e)))
           .then(() => completionHandler());
@@ -670,9 +671,14 @@ function communicationStylingAvailable(): boolean {
 const LOCAL_CATEGORY = 'awcat-';
 const notifCategories = new Map<string, UNNotificationCategory>();
 function syncCategories(): void {
-  const set = NSMutableSet.alloc().init() as NSMutableSet<UNNotificationCategory>;
-  for (const c of notifCategories.values()) set.addObject(c);
-  UNUserNotificationCenter.currentNotificationCenter().setNotificationCategories(set as never);
+  const center = UNUserNotificationCenter.currentNotificationCenter();
+  // The set is replaced whole: what the notification service extension registered for a push still on screen stays in it.
+  center.getNotificationCategoriesWithCompletionHandler((now) => {
+    const set = NSMutableSet.alloc().init() as NSMutableSet<UNNotificationCategory>, all = now.allObjects;
+    for (let i = 0; i < all.count; i++) { const c = all.objectAtIndex(i) as UNNotificationCategory; if (c.identifier.startsWith(OWN_CATEGORY)) set.addObject(c); }
+    for (const c of notifCategories.values()) set.addObject(c);
+    center.setNotificationCategories(set as never);
+  });
 }
 function registerActionCategory(buttons: NotifAction[]): string {
   const key = LOCAL_CATEGORY + sha256Hex(buttons.map((b) => `${b.id}\u0000${b.title}`).join('\u0001')).slice(0, 24);
