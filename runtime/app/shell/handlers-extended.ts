@@ -283,6 +283,10 @@ export function registerExtendedHandlers(): void {
     const attachment = artwork
       ? await bestEffortAsync('artwork', () => resolveAttachment(artwork, `art-${nid}`), null)
       : null;
+    // Buttons live on a CATEGORY, not on the content — iOS looks the category up by id at
+    // delivery time, so it must be registered before the request is added.
+    const category = buttons.length ? bestEffort('buttons', () => registerActionCategory(buttons), '') : '';
+    if (category) await categoriesKnown;
     return new Promise((resolve, reject) => {
       const content = UNMutableNotificationContent.new();
       content.title = ident.title;
@@ -315,12 +319,7 @@ export function registerExtendedHandlers(): void {
       for (const b of buttons) if (b.deepLink) info[`a:${b.id}`] = b.deepLink;
       if (Object.keys(info).length) content.userInfo = info as any;
 
-      // Buttons live on a CATEGORY, not on the content — iOS looks the category up by id at
-      // delivery time, so it must be registered before the request is added.
-      if (buttons.length) {
-        const category = bestEffort('buttons', () => registerActionCategory(buttons), '');
-        if (category) content.categoryIdentifier = category;
-      }
+      if (category) content.categoryIdentifier = category;
 
       // ARTWORK. A caller-supplied `image` is the hero. With no image, the sender's ICON becomes
       // the attachment whenever the communication path declined — that thumbnail is then the only
@@ -670,15 +669,18 @@ function communicationStylingAvailable(): boolean {
  */
 const LOCAL_CATEGORY = 'awcat-';
 const notifCategories = new Map<string, UNNotificationCategory>();
+/** Done once the last registered buttons are known to iOS. */
+let categoriesKnown: Promise<void> = Promise.resolve();
 function syncCategories(): void {
   const center = UNUserNotificationCenter.currentNotificationCenter();
   // The set is replaced whole: what the notification service extension registered for a push still on screen stays in it.
-  center.getNotificationCategoriesWithCompletionHandler((now) => {
+  categoriesKnown = new Promise((known) => center.getNotificationCategoriesWithCompletionHandler((now) => {
     const set = NSMutableSet.alloc().init() as NSMutableSet<UNNotificationCategory>, all = now.allObjects;
     for (let i = 0; i < all.count; i++) { const c = all.objectAtIndex(i) as UNNotificationCategory; if (c.identifier.startsWith(OWN_CATEGORY)) set.addObject(c); }
     for (const c of notifCategories.values()) set.addObject(c);
     center.setNotificationCategories(set as never);
-  });
+    known();
+  }));
 }
 function registerActionCategory(buttons: NotifAction[]): string {
   const key = LOCAL_CATEGORY + sha256Hex(buttons.map((b) => `${b.id}\u0000${b.title}`).join('\u0001')).slice(0, 24);
