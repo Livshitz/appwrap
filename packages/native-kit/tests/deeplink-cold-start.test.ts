@@ -58,6 +58,14 @@ describe('cold-start deep-link delivery', () => {
     expect(emitted).toHaveLength(0);
   });
 
+  test('cold start: the tap goes into the handshake response of a kit that asks for it, read-once, never as an event too', () => {
+    onRemoteMessage(TAP_USER_INFO, true);
+    expect(events.consumePendingPushTap()?.data.route).toBe('/chat/conv_x');
+    expect(events.consumePendingPushTap()).toBeNull();
+    expect(emitted).toHaveLength(0);
+    onRemoteMessage(TAP_USER_INFO, true); // (the last test here is about an older kit: it waits for the flush)
+  });
+
   // A non-tap remote message is NOT route-shaped and must keep its immediate delivery.
   test('a non-tap remote message is emitted immediately, gate or no gate', () => {
     onRemoteMessage(TAP_USER_INFO, false);

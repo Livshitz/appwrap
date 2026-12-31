@@ -120,9 +120,9 @@ export function onPushTap(payload: PushTapPayload): void {
 /**
  * The PWA completed app.handshake → its JS is live and registers its lifecycle listeners right after
  * kit.ready() resolves. A cold-start DEEP LINK is delivered IN the handshake response itself (see
- * `consumePendingDeepLink`), so the PWA routes before first paint — it is NOT flushed here. Push taps
- * and shortcuts still flush as events (after a beat for listener install) — they aren't route-shaped,
- * so a flash isn't a concern and the event path is the established contract.
+ * `consumePendingDeepLink`), so the PWA routes before first paint — it is NOT flushed here. A push tap
+ * goes the same way to a kit that asks for it (`consumePendingPushTap`); for an older kit it still flushes
+ * as an event, as shortcuts do (after a beat for listener install).
  */
 export function onPwaHandshake(): void {
   if (pwaReady) return;
@@ -136,6 +136,10 @@ export function onPwaHandshake(): void {
   }
   flushPendingEnvDeepLink();
 }
+
+/** The tap that launched the app, for the handshake response (read-once). As an event it came 0.5 s after the handshake, and on a slow
+ *  start, with the page still loading, a second after that load: by then the page may have decided where to go. */
+export function consumePendingPushTap(): PushTapPayload | null { return taps.consumePending(); }
 
 /** iOS: a main-frame load started / ended (the WKWebView navigation delegate) — links wait for the new page. */
 export function onMainFrameLoadStarted(died = false): void { links.loadStarted(died); taps.loadStarted(died); }

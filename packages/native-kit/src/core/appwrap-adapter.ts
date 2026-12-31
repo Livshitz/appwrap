@@ -38,7 +38,7 @@ export class AppwrapAdapter implements NativeKitAdapter {
 
   async handshake(timeoutMs: number): Promise<Handshake> {
     this.installDeliver();
-    return this.request<Handshake>('app.handshake', undefined, timeoutMs);
+    return this.request<Handshake>('app.handshake', { pushTap: true }, timeoutMs);
   }
 
   invoke<T>(method: string, params?: unknown, opts?: InvokeOptions): Promise<T> {

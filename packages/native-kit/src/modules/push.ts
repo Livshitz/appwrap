@@ -76,8 +76,22 @@ export class PushModule {
     return this.kit.on('push.message', (p) => cb(p as PushMessage));
   }
 
-  /** User tapped a notification — carries the same payload + drives navigation. */
+  private launchTaken = false;
+
+  /** User tapped a notification — carries the same payload + drives navigation. The tap that LAUNCHED the app goes once to the first
+   * subscriber, as soon as `kit.ready()` has resolved: it came with the handshake, so an app needs no wait to know there is none. */
   onTap(cb: (m: PushMessage) => void): Unsubscribe {
-    return this.kit.on('push.tap', (p) => cb(p as PushMessage));
+    let cancelled = false;
+    void this.kit
+      .ready()
+      .then(() => {
+        const tap = this.kit.handshakeInfo?.pushTap;
+        if (cancelled || this.launchTaken || !tap) return;
+        this.launchTaken = true;
+        cb(tap);
+      })
+      .catch(() => { /* web/no-shell: no handshake, nothing to hand over */ });
+    const un = this.kit.on('push.tap', (p) => cb(p as PushMessage));
+    return () => { cancelled = true; un(); };
   }
 }

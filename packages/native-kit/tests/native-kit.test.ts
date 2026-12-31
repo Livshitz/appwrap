@@ -1166,6 +1166,15 @@ describe('Push — provider-agnostic token + receipt seam', () => {
     void listener;
   });
 
+  test('onTap: the tap that launched the app comes with the handshake, once, to the first subscriber', async () => {
+    const handlers = new Map<string, (p: unknown) => void>(), base = fakeAdapter({ on: (e, cb) => { handlers.set(e, cb); return () => {}; } });
+    const kit = new NativeKit({ adapters: [{ ...base, detect: () => true, handshake: async (ms: number) => ({ ...(await base.handshake(ms)), pushTap: { data: { open: 'x' } } }) } as typeof base] });
+    const first: unknown[] = [], second: unknown[] = [];
+    await kit.ready(); kit.push.onTap((m) => first.push(m)); kit.push.onTap((m) => second.push(m)); await Promise.resolve(); await new Promise((r) => setTimeout(r));
+    expect([first, second]).toEqual([[{ data: { open: 'x' } }], []]);
+    handlers.get('push.tap')!({ data: { open: 'y' } }); expect(second).toEqual([{ data: { open: 'y' } }]); // a later one: as before
+  });
+
   test('web push throws an actionable error (no native push in a browser)', async () => {
     // handshake()/detect() need a DOM; test the adapter's invoke directly (no window in bun).
     const { WebAdapter } = await import('../src/core/web-adapter');

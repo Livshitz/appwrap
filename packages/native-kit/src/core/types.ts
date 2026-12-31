@@ -35,6 +35,9 @@ export interface Handshake {
    * running) is NOT carried here; it arrives via the `deeplink.open` event. Read it at `ready()` via
    * {@link LifecycleModule.launchDeepLink}. Absent on a normal launch. */
   deepLink?: string;
+  /** The notification tap that launched the app: {@link PushModule.onTap} hands it to its first subscriber. Absent on a normal
+   * launch, and from a shell that predates it (there it comes as the `push.tap` event, some time after the handshake). */
+  pushTap?: { data: Record<string, unknown>; title?: string; body?: string };
   /** Optional diagnostic payload (breadcrumbs, etc.). */
   debug?: Record<string, unknown>;
 }

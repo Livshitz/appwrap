@@ -3,7 +3,7 @@ import { applyPushActions } from './handlers-extended';
 import { ApplicationSettings, Utils, isAndroid, isIOS } from '@nativescript/core';
 import { bridge } from './bridge';
 import { SHELL_CONFIG } from './config';
-import { onPwaHandshake, consumePendingDeepLink } from './events';
+import { onPwaHandshake, consumePendingDeepLink, consumePendingPushTap } from './events';
 import { showToast } from './toast';
 import { showBanner, dismissBanner } from './banner';
 import { setStatusBarHidden, setStatusBarStyle } from './status-bar';
@@ -80,7 +80,9 @@ export function registerHandlers(): void {
   // Buttons on remote notifications that answer without opening the app (push-actions.ts). App origin only.
   bridge.register('bridge.pushActions', (cfg: Partial<PushActionsConfig> | null) => { setPushActions(cfg); applyPushActions(); });
 
-  bridge.register('app.handshake', () => {
+  bridge.register('app.handshake', (asks?: { pushTap?: boolean }) => {
+    // Before the flush below: a kit that knows it gets the notification tap that launched the app in the answer, never as an event too.
+    const pushTap = asks?.pushTap ? consumePendingPushTap() : null;
     // The PWA's JS is now live → flush any deep link buffered during launch.
     onPwaHandshake();
     // Capability map is composed from the active module set (appwrap.json `modules` → the generated
@@ -104,6 +106,7 @@ export function registerHandlers(): void {
       capabilities,
       ...(backgroundTaskId ? { backgroundTaskId } : {}),
       ...(deepLink ? { deepLink } : {}),
+      ...(pushTap ? { pushTap } : {}),
     };
   });
 
